@@ -1,0 +1,21 @@
+{
+  "partners": [
+    {
+      "name": "Parceiro Principal",
+      "url": "https://script.google.com/macros/s/AKfycbyIRLE1uEs0nT409pHjCD_-OQ1mTkF_hXx8coRKK9S5WVgllTfkfJSJB1R5EuvuT9cSOA/exec",
+      "type": "iframe_chip"
+    },
+    {
+      "name": "Jorge Consórcios",
+      "url": "https://matchcotas.com.br/p/jorgeconsorcios",
+      "type": "direct_table",
+      "filter": ["moto", "carro"]
+    }
+  ],
+  "webAppUrl": "https://script.google.com/macros/s/AKfycby8nQN5Inrm0Ir6GurvTTBq9N2AA9SX15dJ9U7LwWbtSOJ9YDVxUL0Y8nsZotbwBYwU/exec",
+  "spreadsheetId": "1-GseRqKWUrR8WxoCsmfPc988LoRQ7n399CQ-RTVkqns",
+  "sheetGid": 1745769867,
+  "linhaInicial": 100,
+  "linhasLimpeza": 500,
+  "headless": true
+}

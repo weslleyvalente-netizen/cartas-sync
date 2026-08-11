@@ -1,0 +1,4 @@
+node_modules/
+*.log
+dry-run-output.json
+ultimo_hash_cartas.json

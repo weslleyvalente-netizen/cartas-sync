@@ -1,0 +1,14 @@
+{
+  "name": "cartas-sync",
+  "version": "1.0.0",
+  "description": "Automacao que copia cotas de consorcio contempladas dos parceiros para a planilha Google Sheets do site cartascontempladasmt.",
+  "main": "sync_direto_site_para_planilha.js",
+  "scripts": {
+    "sincronizar": "node sync_direto_site_para_planilha.js",
+    "sincronizar-force": "node sync_direto_site_para_planilha.js --force",
+    "dry-run": "node sync_direto_site_para_planilha.js --force --dry-run"
+  },
+  "dependencies": {
+    "playwright": "^1.60.0"
+  }
+}
