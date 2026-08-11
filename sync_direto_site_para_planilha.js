@@ -131,6 +131,7 @@ async function coletarDeTodos(config) {
   });
 
   const todasCotas = [];
+  const falhas = [];
   try {
     const context = await browser.newContext({
       viewport: { width: 1280, height: 1000 },
@@ -152,9 +153,10 @@ async function coletarDeTodos(config) {
         console.log(`Sucesso em ${p.name}: ${cotas.length} cotas.`);
       } catch (err) {
         console.error(`Erro ao coletar de ${p.name}:`, err.message);
+        falhas.push(p.name);
       }
     }
-    return todasCotas.map(normalizarCota);
+    return { cotas: todasCotas.map(normalizarCota), falhas };
   } finally {
     await browser.close();
   }
@@ -217,7 +219,16 @@ async function main() {
     return;
   }
 
-  const cotas = await coletarDeTodos(config);
+  const { cotas, falhas } = await coletarDeTodos(config);
+
+  if (falhas.length > 0) {
+    throw new Error(
+      `Coleta falhou para: ${falhas.join(', ')}. Nada foi enviado ao Web App, pois ele ` +
+      `substitui a planilha inteira a cada envio — enviar só os parceiros que tiveram ` +
+      `sucesso apagaria as cotas dos parceiros que falharam.`
+    );
+  }
+
   console.log(`Total geral de cartas: ${cotas.length}`);
 
   if (cotas.length === 0) {
