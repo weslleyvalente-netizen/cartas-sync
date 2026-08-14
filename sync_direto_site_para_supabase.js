@@ -215,12 +215,13 @@ async function enviarCotasParaSupabase(config, cotasPorParceiro) {
   const codigosVigentes = new Set(linhas.map(l => `${l.parceiro_id}:${l.codigo}`));
   const { data: existentes, error: existentesError } = await supabase
     .from('cartas_parceiros')
-    .select('id, parceiro_id, codigo')
+    .select('id, parceiro_id, codigo, reservada_por, vendida_em')
     .in('parceiro_id', idsParceiros);
   if (existentesError) throw new Error(`Falha ao buscar cartas existentes: ${existentesError.message}`);
 
   const idsParaRemover = existentes
     .filter((row) => !codigosVigentes.has(`${row.parceiro_id}:${row.codigo}`))
+    .filter((row) => !row.reservada_por && !row.vendida_em)
     .map((row) => row.id);
 
   if (idsParaRemover.length > 0) {
