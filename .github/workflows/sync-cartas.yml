@@ -21,6 +21,6 @@ jobs:
 
       - run: npx playwright install --with-deps chromium
 
-      - run: node sync_direto_site_para_planilha.js --force
+      - run: node sync_direto_site_para_supabase.js --force
         env:
-          CARTAS_SYNC_SECRET: ${{ secrets.CARTAS_SYNC_SECRET }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
