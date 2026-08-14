@@ -180,31 +180,55 @@ async function enviarCotasParaSupabase(config, cotasPorParceiro) {
     }
     const partnerConfig = config.partners.find(p => p.name === nomeParceiro);
     for (const cota of cotas) {
+      const credito = parseFloat(cota.credito.replace(',', '.'));
+      const entrada = parseFloat(cota.entrada.replace(',', '.'));
+      const prazo = parseInt(cota.prazo, 10);
+      const parcela = parseFloat(cota.parcela.replace(',', '.'));
+      const vencimentoValido = /^\d{2}\/\d{2}\/\d{4}$/.test(cota.vencimento);
+
+      if (!cota.codigo || Number.isNaN(credito) || Number.isNaN(entrada) || Number.isNaN(prazo) || Number.isNaN(parcela) || !vencimentoValido) {
+        throw new Error(`Cota inválida do parceiro "${nomeParceiro}" — dado provavelmente mudou de formato na fonte: ${JSON.stringify(cota)}`);
+      }
+
       linhas.push({
         parceiro_id: parceiroId,
         codigo: cota.codigo,
         administradora: partnerConfig.administradora || 'YAMAHA',
-        credito: parseFloat(cota.credito.replace(',', '.')),
-        entrada: parseFloat(cota.entrada.replace(',', '.')),
-        prazo: parseInt(cota.prazo, 10),
-        parcela: parseFloat(cota.parcela.replace(',', '.')),
+        credito,
+        entrada,
+        prazo,
+        parcela,
         vencimento: cota.vencimento
       });
     }
   }
 
-  console.log(`Substituindo ${linhas.length} cartas de parceiros no Supabase...`);
-
   const idsParceiros = Object.keys(cotasPorParceiro).map(nome => idPorNome.get(nome));
-  const { error: deleteError } = await supabase.from('cartas_parceiros').delete().in('parceiro_id', idsParceiros);
-  if (deleteError) throw new Error(`Falha ao limpar cartas antigas: ${deleteError.message}`);
 
-  if (linhas.length > 0) {
-    const { error: insertError } = await supabase.from('cartas_parceiros').insert(linhas);
-    if (insertError) throw new Error(`Falha ao inserir cartas: ${insertError.message}`);
+  console.log(`Sincronizando ${linhas.length} cartas de parceiros no Supabase (upsert por parceiro_id+codigo)...`);
+
+  const { error: upsertError } = await supabase
+    .from('cartas_parceiros')
+    .upsert(linhas, { onConflict: 'parceiro_id,codigo' });
+  if (upsertError) throw new Error(`Falha ao gravar cartas: ${upsertError.message}`);
+
+  const codigosVigentes = new Set(linhas.map(l => `${l.parceiro_id}:${l.codigo}`));
+  const { data: existentes, error: existentesError } = await supabase
+    .from('cartas_parceiros')
+    .select('id, parceiro_id, codigo')
+    .in('parceiro_id', idsParceiros);
+  if (existentesError) throw new Error(`Falha ao buscar cartas existentes: ${existentesError.message}`);
+
+  const idsParaRemover = existentes
+    .filter((row) => !codigosVigentes.has(`${row.parceiro_id}:${row.codigo}`))
+    .map((row) => row.id);
+
+  if (idsParaRemover.length > 0) {
+    const { error: deleteError } = await supabase.from('cartas_parceiros').delete().in('id', idsParaRemover);
+    if (deleteError) throw new Error(`Falha ao remover cartas obsoletas: ${deleteError.message}`);
   }
 
-  console.log(`Supabase confirmou: ${linhas.length} cartas gravadas.`);
+  console.log(`Supabase confirmou: ${linhas.length} cartas atualizadas, ${idsParaRemover.length} removidas.`);
 }
 
 /**
