@@ -1,9 +1,7 @@
 const fs = require('fs');
 const path = require('path');
-const crypto = require('crypto');
-const { execFileSync } = require('child_process');
-const os = require('os');
 const { chromium } = require('playwright');
+const { createClient } = require('@supabase/supabase-js');
 
 const CONFIG_PATH = process.env.CONFIG_PATH || path.join(__dirname, 'config.json');
 const CHROMIUM_PATH = process.env.CHROMIUM_PATH || undefined;
@@ -130,7 +128,7 @@ async function coletarDeTodos(config) {
     args: ['--no-sandbox', '--disable-dev-shm-usage']
   });
 
-  const todasCotas = [];
+  const cotasPorParceiro = {};
   const falhas = [];
   try {
     const context = await browser.newContext({
@@ -149,43 +147,64 @@ async function coletarDeTodos(config) {
         } else {
           cotas = await coletarCotasIframeChip(page, p);
         }
-        todasCotas.push(...cotas);
+        cotasPorParceiro[p.name] = cotas.map(normalizarCota);
         console.log(`Sucesso em ${p.name}: ${cotas.length} cotas.`);
       } catch (err) {
         console.error(`Erro ao coletar de ${p.name}:`, err.message);
         falhas.push(p.name);
       }
     }
-    return { cotas: todasCotas.map(normalizarCota), falhas };
+    return { cotasPorParceiro, falhas };
   } finally {
     await browser.close();
   }
 }
 
-async function enviarCotasParaWebApp(config, cotas) {
-  const endpoint = config.webAppUrl;
-  const secret = process.env.CARTAS_SYNC_SECRET;
-  if (!secret) {
-    throw new Error('Variável de ambiente CARTAS_SYNC_SECRET não definida.');
+async function enviarCotasParaSupabase(config, cotasPorParceiro) {
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!serviceKey) {
+    throw new Error('Variável de ambiente SUPABASE_SERVICE_ROLE_KEY não definida.');
   }
-  const payload = { secret, cotas };
+  const supabase = createClient(config.supabaseUrl, serviceKey);
 
-  console.log(`Enviando ${cotas.length} cartas ao Web App...`);
+  const { data: parceiros, error: parceirosError } = await supabase.from('parceiros').select('id, nome');
+  if (parceirosError) throw new Error(`Falha ao buscar parceiros: ${parceirosError.message}`);
 
-  const tmpPath = path.join(os.tmpdir(), `payload_${Date.now()}.json`);
-  fs.writeFileSync(tmpPath, JSON.stringify(payload));
+  const idPorNome = new Map(parceiros.map(p => [p.nome, p.id]));
 
-  try {
-    const res = execFileSync('curl', [
-      '-L', '-sS', '-H', 'Content-Type: application/json',
-      '--data-binary', `@${tmpPath}`, endpoint
-    ], { encoding: 'utf8' });
-    const dados = JSON.parse(res);
-    if (!dados.ok) throw new Error(res);
-    console.log(`Web App confirmou: ${dados.total || cotas.length} cartas gravadas.`);
-  } finally {
-    if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+  const linhas = [];
+  for (const [nomeParceiro, cotas] of Object.entries(cotasPorParceiro)) {
+    const parceiroId = idPorNome.get(nomeParceiro);
+    if (!parceiroId) {
+      throw new Error(`Parceiro "${nomeParceiro}" não encontrado na tabela parceiros do Supabase. Cadastre-o primeiro no admin.`);
+    }
+    const partnerConfig = config.partners.find(p => p.name === nomeParceiro);
+    for (const cota of cotas) {
+      linhas.push({
+        parceiro_id: parceiroId,
+        codigo: cota.codigo,
+        administradora: partnerConfig.administradora || 'YAMAHA',
+        credito: parseFloat(cota.credito.replace(',', '.')),
+        entrada: parseFloat(cota.entrada.replace(',', '.')),
+        prazo: parseInt(cota.prazo, 10),
+        parcela: parseFloat(cota.parcela.replace(',', '.')),
+        vencimento: cota.vencimento
+      });
+    }
   }
+
+  console.log(`Substituindo ${linhas.length} cartas de parceiros no Supabase...`);
+
+  const idsParceiros = [...idPorNome.values()];
+  const { error: deleteError } = await supabase.from('cartas_parceiros').delete().in('parceiro_id', idsParceiros);
+  if (deleteError) throw new Error(`Falha ao limpar cartas antigas: ${deleteError.message}`);
+
+  if (linhas.length > 0) {
+    const { error: insertError } = await supabase.from('cartas_parceiros').insert(linhas);
+    if (insertError) throw new Error(`Falha ao inserir cartas: ${insertError.message}`);
+  }
+
+  console.log(`Supabase confirmou: ${linhas.length} cartas gravadas.`);
 }
 
 /**
@@ -219,30 +238,31 @@ async function main() {
     return;
   }
 
-  const { cotas, falhas } = await coletarDeTodos(config);
+  const { cotasPorParceiro, falhas } = await coletarDeTodos(config);
 
   if (falhas.length > 0) {
     throw new Error(
-      `Coleta falhou para: ${falhas.join(', ')}. Nada foi enviado ao Web App, pois ele ` +
-      `substitui a planilha inteira a cada envio — enviar só os parceiros que tiveram ` +
+      `Coleta falhou para: ${falhas.join(', ')}. Nada foi enviado ao Supabase, pois a sincronização ` +
+      `substitui todas as cartas dos parceiros a cada envio — enviar só os parceiros que tiveram ` +
       `sucesso apagaria as cotas dos parceiros que falharam.`
     );
   }
 
-  console.log(`Total geral de cartas: ${cotas.length}`);
+  const totalCotas = Object.values(cotasPorParceiro).reduce((sum, c) => sum + c.length, 0);
+  console.log(`Total geral de cartas: ${totalCotas}`);
 
-  if (cotas.length === 0) {
+  if (totalCotas === 0) {
     console.log('Nenhuma cota encontrada em nenhum parceiro.');
     return;
   }
 
   if (dryRun) {
-    fs.writeFileSync('dry-run-output.json', JSON.stringify(cotas, null, 2));
-    console.log(`Dry-run: ${cotas.length} cotas salvas em dry-run-output.json (nada foi enviado ao Web App).`);
+    fs.writeFileSync('dry-run-output.json', JSON.stringify(cotasPorParceiro, null, 2));
+    console.log(`Dry-run: ${totalCotas} cotas salvas em dry-run-output.json (nada foi enviado ao Supabase).`);
     return;
   }
 
-  await enviarCotasParaWebApp(config, cotas);
+  await enviarCotasParaSupabase(config, cotasPorParceiro);
   console.log('Sincronização global concluída.');
 }
 
