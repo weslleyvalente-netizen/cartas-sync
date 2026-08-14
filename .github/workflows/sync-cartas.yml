@@ -15,12 +15,12 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '20'
 
-      - run: npm ci
+      - run: npm install
 
       - run: npx playwright install --with-deps chromium
 
-      - run: node sync_direto_site_para_supabase.js --force
+      - run: node sync_direto_site_para_planilha.js --force
         env:
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          CARTAS_SYNC_SECRET: ${{ secrets.CARTAS_SYNC_SECRET }}
