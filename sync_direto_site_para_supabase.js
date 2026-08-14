@@ -195,7 +195,7 @@ async function enviarCotasParaSupabase(config, cotasPorParceiro) {
 
   console.log(`Substituindo ${linhas.length} cartas de parceiros no Supabase...`);
 
-  const idsParceiros = [...idPorNome.values()];
+  const idsParceiros = Object.keys(cotasPorParceiro).map(nome => idPorNome.get(nome));
   const { error: deleteError } = await supabase.from('cartas_parceiros').delete().in('parceiro_id', idsParceiros);
   if (deleteError) throw new Error(`Falha ao limpar cartas antigas: ${deleteError.message}`);
 
