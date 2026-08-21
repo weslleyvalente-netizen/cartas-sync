@@ -25,6 +25,8 @@ jobs:
         env:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
 
+      - run: cat dry-run-output.json
+
       - uses: actions/upload-artifact@v4
         with:
           name: dry-run-output
