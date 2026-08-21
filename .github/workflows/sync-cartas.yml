@@ -21,6 +21,11 @@ jobs:
 
       - run: npx playwright install --with-deps chromium
 
-      - run: node sync_direto_site_para_supabase.js --force
+      - run: node sync_direto_site_para_supabase.js --force --dry-run
         env:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dry-run-output
+          path: dry-run-output.json
