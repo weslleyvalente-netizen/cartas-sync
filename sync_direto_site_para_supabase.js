@@ -205,11 +205,25 @@ async function enviarCotasParaSupabase(config, cotasPorParceiro) {
 
   const idsParceiros = Object.keys(cotasPorParceiro).map(nome => idPorNome.get(nome));
 
-  console.log(`Sincronizando ${linhas.length} cartas de parceiros no Supabase (upsert por parceiro_id+codigo)...`);
+  // Um upsert em lote não pode ter duas linhas com a mesma chave de conflito
+  // (o Postgres rejeita com "ON CONFLICT DO UPDATE command cannot affect row
+  // a second time") — o site do parceiro às vezes lista a mesma cota duas
+  // vezes na mesma coleta, então deduplicamos por parceiro_id+codigo antes de
+  // enviar, mantendo a última ocorrência (dado mais recente da varredura).
+  const linhasPorChave = new Map();
+  for (const linha of linhas) {
+    linhasPorChave.set(`${linha.parceiro_id}:${linha.codigo}`, linha);
+  }
+  const linhasUnicas = [...linhasPorChave.values()];
+  if (linhasUnicas.length < linhas.length) {
+    console.log(`Aviso: ${linhas.length - linhasUnicas.length} cota(s) duplicada(s) na coleta foram descartadas antes do upsert.`);
+  }
+
+  console.log(`Sincronizando ${linhasUnicas.length} cartas de parceiros no Supabase (upsert por parceiro_id+codigo)...`);
 
   const { error: upsertError } = await supabase
     .from('cartas_parceiros')
-    .upsert(linhas, { onConflict: 'parceiro_id,codigo' });
+    .upsert(linhasUnicas, { onConflict: 'parceiro_id,codigo' });
   if (upsertError) throw new Error(`Falha ao gravar cartas: ${upsertError.message}`);
 
   const codigosVigentes = new Set(linhas.map(l => `${l.parceiro_id}:${l.codigo}`));
