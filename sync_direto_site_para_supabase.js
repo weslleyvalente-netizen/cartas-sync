@@ -139,20 +139,26 @@ async function coletarDeTodos(config) {
 
     const partners = config.partners || [];
 
+    const tentativasMax = 2;
     for (const p of partners) {
-      try {
-        let cotas = [];
-        if (p.type === 'direct_table') {
-          cotas = await coletarCotasDirectTable(page, p);
-        } else {
-          cotas = await coletarCotasIframeChip(page, p);
+      let cotas = null;
+      for (let tentativa = 1; tentativa <= tentativasMax; tentativa++) {
+        try {
+          cotas = p.type === 'direct_table'
+            ? await coletarCotasDirectTable(page, p)
+            : await coletarCotasIframeChip(page, p);
+          break;
+        } catch (err) {
+          console.error(`Erro ao coletar de ${p.name} (tentativa ${tentativa}/${tentativasMax}):`, err.message);
+          if (tentativa < tentativasMax) await page.waitForTimeout(10000);
         }
-        cotasPorParceiro[p.name] = cotas.map(normalizarCota);
-        console.log(`Sucesso em ${p.name}: ${cotas.length} cotas.`);
-      } catch (err) {
-        console.error(`Erro ao coletar de ${p.name}:`, err.message);
-        falhas.push(p.name);
       }
+      if (cotas === null) {
+        falhas.push(p.name);
+        continue;
+      }
+      cotasPorParceiro[p.name] = cotas.map(normalizarCota);
+      console.log(`Sucesso em ${p.name}: ${cotas.length} cotas.`);
     }
     return { cotasPorParceiro, falhas };
   } finally {
